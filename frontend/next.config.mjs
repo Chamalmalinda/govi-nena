@@ -17,6 +17,7 @@ const pwaConfig = withPWA({
 
   ignoreURLParametersMatching: [/^crop$/],
   runtimeCaching: [
+    { urlPattern: ({url}) => url.origin === 'https://api.open-meteo.com', handler: 'NetworkOnly' },
     { urlPattern: ({url}) => url.pathname.startsWith('/api/'), handler: 'NetworkOnly' },
     // AI model files (model.json + .bin weight shards) — must be cached
 
@@ -49,7 +50,7 @@ const nextConfig = {
       {key:'Referrer-Policy',value:'no-referrer'},
       {key:'X-Frame-Options',value:'DENY'},
       {key:'Permissions-Policy',value:'camera=(self), geolocation=(self), microphone=()'},
-      {key:'Content-Security-Policy',value:"base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; connect-src 'self' blob:; img-src 'self' data: blob:"}
+      {key:'Content-Security-Policy',value:"base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; connect-src 'self' blob: https://api.open-meteo.com; img-src 'self' data: blob:"}
     ]}];
   },
   experimental: {

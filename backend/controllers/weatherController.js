@@ -13,21 +13,34 @@ async function place(lat,lon) {
     return a.village || a.town || a.city || a.suburb || a.county || a.state || null;
   } catch { return null; }
 }
+async function forecast(latitude,longitude) {
+  for (let attempt=1;attempt<=2;attempt++) {
+    try {
+      const response=await axios.get("https://api.open-meteo.com/v1/forecast",{
+        params:{latitude,longitude,current:"temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code"},
+        headers:{Accept:"application/json"},timeout:3500,signal:AbortSignal.timeout(4000)
+      });
+      if (Number.isFinite(response.data?.current?.temperature_2m)) return response;
+      console.warn("[weather] Open-Meteo missing temperature", {status:response.status});
+      break;
+    } catch(error) {
+      const status=error.response?.status;
+      console.warn("[weather] Open-Meteo request failed",{attempt,status:status||null,code:error.code||"UNKNOWN"});
+      if (attempt===2 || (status && status<500)) break;
+      await new Promise(resolve=>setTimeout(resolve,250));
+    }
+  }
+  return null;
+}
 async function load(latitude,longitude,key) {
-  const [locationName,response] = await Promise.all([
-    place(latitude,longitude),
-    axios.get("https://api.open-meteo.com/v1/forecast", {
-      params:{latitude,longitude,current:"temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code",wind_speed_unit:"kmh",timezone:"UTC"},
-      timeout:7000
-    }).catch(()=>null)
-  ]);
+  const [locationName,response]=await Promise.all([place(latitude,longitude),forecast(latitude,longitude)]);
   const c=response?.data?.current;
   const fmt=(v,unit)=>Number.isFinite(v)?Math.round(v)+unit:null;
-  const value={locationName:locationName || key,temperature:fmt(c?.temperature_2m,"°C"),
+  const value={weatherSource:response?"server":"unavailable",locationName:locationName || key,temperature:fmt(c?.temperature_2m,"°C"),
     humidity:fmt(c?.relative_humidity_2m,"%"),windSpeed:fmt(c?.wind_speed_10m," km/h"),
     weatherCode:c?.weather_code ?? null,currentWeatherTime:c?.time || null,timezone:"UTC"};
   if(cache.size>=512) cache.delete(cache.keys().next().value);
-  if(value.temperature) cache.set(key,{value,until:Date.now()+300000});
+  cache.set(key,{value,until:Date.now()+(value.temperature?300000:30000)});
   return value;
 }
 exports.getWeather=async(req,res)=>{
