@@ -1,10 +1,12 @@
 "use client";
 
+import WeatherCard from "@/components/WeatherCard";
+import { apiFetch } from "@/lib/api";
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { Bell,ChevronRight,CheckCircle2,Home,Leaf,LoaderCircle,LogOut,MapPin,MapPinned,UserRound,} from "lucide-react";
 import { GiTomato, GiWheat, GiChiliPepper,} from "react-icons/gi";
-import { showSuccess } from "@/lib/toast";
+import { showSuccess, showError } from "@/lib/toast";
 import {
   getCachedGPSCoords,
   getGPSPermissionStatus,
@@ -138,7 +140,7 @@ export default function HomePage() {
         setLanguage(savedLanguage);
       }
 
-      const token = localStorage.getItem("govi_nena_token");
+      const token = localStorage.getItem("govi_nena_session");
       const storedUser = localStorage.getItem("govi_nena_user");
 
       if (!token || !storedUser) {
@@ -184,7 +186,7 @@ export default function HomePage() {
 
       setPageError(homeText[language].userError);
 
-      localStorage.removeItem("govi_nena_token");
+      localStorage.removeItem("govi_nena_session");
       localStorage.removeItem("govi_nena_user");
 
       router.replace("/login");
@@ -194,20 +196,21 @@ export default function HomePage() {
   }, [router]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || ['requesting','hidden'].includes(locationPermission)) return;
 
     const fetchNearbyAlerts = async () => {
       try {
-        const token = localStorage.getItem("govi_nena_token");
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+
+        const apiUrl = "";
         const { coords } = getBestCoords(user.district);
+        if(!coords) return;
         const [longitude, latitude] = coords;
-        const response = await fetch(
+        const response = await apiFetch(
           `${apiUrl}/api/alerts?lat=${latitude}&lng=${longitude}`,
           {
             headers: {
               Accept: "application/json",
-              Authorization: `Bearer ${token}`,
+              
             },
           }
         );
@@ -234,7 +237,7 @@ export default function HomePage() {
     };
 
     fetchNearbyAlerts();
-  }, [user, pathname]);
+  }, [user, pathname, locationPermission]);
 
   const toggleLanguage = () => {
     const nextLanguage = language === "si" ? "en" : "si";
@@ -254,8 +257,16 @@ export default function HomePage() {
     }
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem("govi_nena_token");
+  const handleLogout = async () => {
+    try {
+      const res=await apiFetch("/api/auth/logout",{method:"POST"});
+      if(!res.ok) throw Error();
+    } catch {showError(language==="si"?"ඉවත් වීමට නැවත උත්සාහ කරන්න":"Could not log out. Retry online.");return;}
+    for(const suffix of ["last_scan_image","last_result","last_scan_coords","last_scan_crop","last_location"]) {
+      localStorage.removeItem(getUserStorageKey("govi_nena_"+suffix));
+    }
+    sessionStorage.removeItem("govi_nena_scan_active_result");
+    localStorage.removeItem("govi_nena_session");
     localStorage.removeItem("govi_nena_user");
 
 
@@ -274,12 +285,13 @@ export default function HomePage() {
 
 
   const handleAllowLocation = () => {
-    if (!navigator.geolocation) {
+    if (!window.isSecureContext || !navigator.geolocation) {
       setLocationPermission('denied');
       setGPSPermissionStatus('denied');
       return;
     }
 
+    clearGPSState();
     setLocationPermission('requesting');
 
     navigator.geolocation.getCurrentPosition(
@@ -573,6 +585,8 @@ export default function HomePage() {
       )}
       {/* ──────────────────────────────────────────────────────────────── */}
 
+      {["denied","skipped"].includes(locationPermission) && <button onClick={handleAllowLocation} className="mx-6 mt-3 rounded-xl bg-green-800 p-3 text-white">{language==="si"?"ස්ථානය නැවත ලබාගන්න":"Retry location"}</button>}
+      <WeatherCard user={user} language={language} permission={locationPermission}/>
       {/* Crop cards */}
       <section className="flex flex-1 flex-col gap-4 px-6 py-6">
         {crops.map((crop) => {

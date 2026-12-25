@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFetch } from "@/lib/api";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -27,7 +28,7 @@ const registerText = {
     loginLink: "පුරනය වන්න",
     invalidPhone: "වලංගු ශ්‍රී ලංකා දුරකථන අංකයක් ඇතුළත් කරන්න. උදා: 0771234567",
     invalidEmail: "වලංගු විද්‍යුත් තැපැල් ලිපිනයක් ඇතුළත් කරන්න.",
-    weakPassword: "මුරපදය අවම වශයෙන් අක්ෂර 6ක් අඩංගු විය යුතුය.",
+    weakPassword: "මුරපදය අවම වශයෙන් අක්ෂර 8ක් අඩංගු විය යුතුය.",
     registrationFailed: "ලියාපදිංචි වීම අසාර්ථකයි.",
     serverError: "සේවාදායකය සමඟ සම්බන්ධ විය නොහැක.",
     unexpectedError:"අනපේක්ෂිත දෝෂයක් ඇති විය. නැවත උත්සාහ කරන්න.",
@@ -57,7 +58,7 @@ const registerText = {
     loginLink: "Sign In",
     invalidPhone: "Enter a valid Sri Lankan phone number. Example: 0771234567",
     invalidEmail: "Enter a valid email address.",
-    weakPassword: "The password must contain at least 6 characters.",
+    weakPassword: "The password must contain at least 8 characters.",
     registrationFailed: "Registration failed.",
     serverError: "Cannot connect to the server.",
     unexpectedError: "An unexpected error occurred. Please try again.",
@@ -112,7 +113,7 @@ export default function RegisterPage() {
   const [passwordError, setPasswordError] = useState("");
   const [formError, setFormError] = useState("");
   const text = registerText[language];
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL ||  "http://localhost:5000";
+  const apiUrl = "";
 
   useEffect(() => {
     try {
@@ -183,7 +184,7 @@ export default function RegisterPage() {
       isValid = false;
     }
 
-    if (password.length < 6) {
+    if (password.length < 8) {
       setPasswordError(text.weakPassword);
       isValid = false;
     }
@@ -206,7 +207,7 @@ const handleSubmit = async (event) => {
   );
 
   try {
-    const response = await fetch(
+    const response = await apiFetch(
       `${apiUrl}/api/auth/register`,
       {
         method: "POST",
@@ -532,7 +533,7 @@ const handleSubmit = async (event) => {
                     }}
                     placeholder={text.passwordPlaceholder}
                     required
-                    minLength={6}
+                    minLength={8}
                     disabled={loading}
                     aria-invalid={Boolean(passwordError)}
                     className={`${inputClassName} pr-11 ${

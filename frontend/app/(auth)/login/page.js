@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFetch } from "@/lib/api";
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -71,7 +72,7 @@ function LoginContent() {
 
   const text = loginText[language];
   const registered = searchParams.get("registered") === "true";
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+  const apiUrl = "";
 
   useEffect(() => {
     try {
@@ -125,7 +126,7 @@ function LoginContent() {
   );
 
   try {
-    const response = await fetch(
+    const response = await apiFetch(
       `${apiUrl}/api/auth/login`,
       {
         method: "POST",
@@ -157,7 +158,7 @@ function LoginContent() {
       return;
     }
 
-    if (!data.token || !data.user) {
+    if (!data.user) {
       setLoginError(
         text.unexpectedError
       );
@@ -169,9 +170,10 @@ function LoginContent() {
       return;
     }
 
+    localStorage.removeItem("govi_nena_token");
     localStorage.setItem(
-      "govi_nena_token",
-      data.token
+      "govi_nena_session",
+      "active"
     );
 
     localStorage.setItem(

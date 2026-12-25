@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFetch } from "@/lib/api";
 import { Suspense, useEffect, useMemo, useState, } from "react";
 import { AlertTriangle, ArrowLeft, CalendarDays, LoaderCircle, MapPin, MapPinned, Navigation, Radius, RefreshCw, } from "lucide-react";
 import { GiChiliPepper, GiTomato, GiWheat, } from "react-icons/gi";
@@ -162,7 +163,7 @@ function HeatmapContent() {
   const [scanLocationName, setScanLocationName,] = useState("");
   const [locationLoading, setLocationLoading,] = useState(false);
   const text = heatmapText[language];
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+  const apiUrl = "";
 
   useEffect(() => {
     try {
@@ -261,24 +262,18 @@ function HeatmapContent() {
         if (!latitude || !longitude) {
           try {
             const storedUser = JSON.parse(localStorage.getItem("govi_nena_user") || "{}");
-            const district = storedUser.district || "Matale";
-            const districtCoords = getDistrictCoords(district);
-            longitude = String(districtCoords[0]);
-            latitude = String(districtCoords[1]);
-          } catch {
-            const districtCoords = getDistrictCoords("Matale");
-            longitude = String(districtCoords[0]);
-            latitude = String(districtCoords[1]);
-          }
+            const point=getDistrictCoords(storedUser.district);
+            if(point) [longitude,latitude]=point.map(String);
+          } catch { /* No location */ }
         }
       }
 
       // 4. Default fallbacks if user has never scanned anything before
       if (!crop) {
-        crop = "paddy";
+        crop = "all";
       }
       if (!disease) {
-        disease = "blast";
+        disease = "all";
       }
     } catch (error) {
       console.error(
@@ -286,8 +281,8 @@ function HeatmapContent() {
         error
       );
 
-      if (!crop) crop = "paddy";
-      if (!disease) disease = "blast";
+      if (!crop) crop = "all";
+      if (!disease) disease = "all";
     }
 
     return {disease,crop, latitude,longitude,radius,};
@@ -315,7 +310,7 @@ function HeatmapContent() {
     setLocationLoading(true);
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         `${apiUrl}/api/weather?lat=${encodeURIComponent(
           latitude
         )}&lng=${encodeURIComponent(
@@ -391,7 +386,7 @@ function HeatmapContent() {
         query.set("crop", crop);
       }
 
-      const response = await fetch(
+      const response = await apiFetch(
         `${apiUrl}/api/outbreaks?${query.toString()}`,
         {
           method: "GET",
@@ -442,7 +437,7 @@ function HeatmapContent() {
   useEffect(() => {
     const token =
       localStorage.getItem(
-        "govi_nena_token"
+        "govi_nena_session"
       );
 
     if (!token) {
@@ -513,7 +508,7 @@ function HeatmapContent() {
     if (!cached || !queryDetails?.latitude || !queryDetails?.longitude) return false;
     const numLat = Number(queryDetails.latitude);
     const numLng = Number(queryDetails.longitude);
-    return Math.abs(cached[0] - numLng) < 0.0005 && Math.abs(cached[1] - numLat) < 0.0005;
+    return Math.abs(cached[0] - numLng) < 0.006 && Math.abs(cached[1] - numLat) < 0.006;
   }, [queryDetails]);
 
   const displayedLocation =

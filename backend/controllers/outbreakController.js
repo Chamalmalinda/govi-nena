@@ -1,6 +1,35 @@
 const Outbreak = require('../models/Outbreak');
 const Alert = require('../models/Alert');
-const axios = require('axios');
+const allowed = {
+  "paddy": [
+    "bacterial_leaf_blight",
+    "bacterial_leaf_streak",
+    "bacterial_panicle_blight",
+    "blast",
+    "brown_spot",
+    "dead_heart",
+    "downy_mildew",
+    "hispa",
+    "tungro"
+  ],
+  "chili": [
+    "Bacterial Spot",
+    "Cercospora Leaf Spot",
+    "Curl Virus",
+    "White spot"
+  ],
+  "tomato": [
+    "Tomato___Bacterial_spot",
+    "Tomato___Early_blight",
+    "Tomato___Late_blight",
+    "Tomato___Leaf_Mold",
+    "Tomato___Septoria_leaf_spot",
+    "Tomato___Spider_mites Two-spotted_spider_mite",
+    "Tomato___Target_Spot",
+    "Tomato___Tomato_Yellow_Leaf_Curl_Virus",
+    "Tomato___Tomato_mosaic_virus"
+  ]
+};
 
 
 const capitalize = (str) => {
@@ -12,63 +41,22 @@ const capitalize = (str) => {
 exports.createOutbreak = async (req, res) => {
   const { disease, crop, confidence, coordinates } = req.body;
 
-  if (!disease || !crop || confidence === undefined || !coordinates || coordinates.length !== 2) {
-    return res.status(400).json({ message: 'Please provide disease, crop, confidence, and coordinates [lng, lat]' });
-  }
-
+  if(typeof crop!=="string" || !Object.hasOwn(allowed,crop) || !allowed[crop].includes(disease) ||
+    !Number.isFinite(confidence) || confidence<70 || confidence>100 ||
+    !Array.isArray(coordinates) || coordinates.length!==2 || !coordinates.every(Number.isFinite) ||
+    Math.abs(coordinates[0])>180 || Math.abs(coordinates[1])>90 || req.body.source!=="gps" || req.body.isUncertain!==false)
+    return res.status(400).json({message:"A confident, GPS-based report is required"});
   try {
-
-    let locationName = 'Sri Lanka';
-    try {
-      const lat = coordinates[1];
-      const lng = coordinates[0];
-      const geoUrl = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=12`;
-      const geoResponse = await axios.get(geoUrl, {
-        headers: {
-          'User-Agent': 'GoviNenaBackend/1.0'
-        },
-        timeout: 3000
-      });
-      if (geoResponse.data && geoResponse.data.address) {
-        const address = geoResponse.data.address;
-        locationName = address.city || address.town || address.village || address.suburb || address.county || address.state || 'Sri Lanka';
-      }
-    } catch (geoErr) {
-      console.warn('Nominatim reverse geocoding failed for outbreak, using fallback:', geoErr.message);
-    }
-
-    const newOutbreak = new Outbreak({
-      disease,
-      crop,
-      confidence,
-      location: {
-        type: 'Point',
-        coordinates: [parseFloat(coordinates[0]), parseFloat(coordinates[1])] // [lng, lat]
-      },
-      locationName
-    });
-
-    await newOutbreak.save();
-
-
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    
-   
-    const nearbyCases = await Outbreak.find({
-      disease: newOutbreak.disease,
-      timestamp: { $gte: sevenDaysAgo },
-      location: {
-        $near: {
-          $geometry: { 
-            type: "Point", 
-            coordinates: newOutbreak.location.coordinates 
-          },
-          $maxDistance: 5000 
-        }
-      }
-    });
-
-    const nearbyCount = nearbyCases.length;
+    const point={type:"Point",coordinates:coordinates.map(n=>+n.toFixed(2))};
+    const near=meters=>({$near:{$geometry:point,$maxDistance:meters}});
+    const previous=await Outbreak.findOne({reporter:req.user.id,crop,disease,location:near(2000),
+      timestamp:{$gte:new Date(Date.now()-86400000)}});
+    if(previous) return res.json({duplicate:true});
+    const newOutbreak = await Outbreak.create({reporter:req.user.id,crop,disease,confidence,location:point,
+      locationName:point.coordinates.slice().reverse().join(", ")});
+    const nearbyCases=await Outbreak.find({crop,disease,reporter:{$ne:null},
+      timestamp:{$gte:new Date(Date.now()-7*86400000)},location:near(5000)}).select("+reporter").lean();
+    const nearbyCount=new Set(nearbyCases.map(v=>String(v.reporter))).size;
     let alertCreated = false;
     let alertData = null;
 
@@ -78,7 +66,7 @@ exports.createOutbreak = async (req, res) => {
 
       
       const recentAlerts = await Alert.find({
-        disease: newOutbreak.disease,
+        crop,disease: newOutbreak.disease,
         createdAt: { $gte: twentyFourHoursAgo },
         location: {
           $near: {
@@ -116,7 +104,7 @@ exports.createOutbreak = async (req, res) => {
 
     res.status(201).json({
       message: 'Scan logged successfully',
-      outbreak: newOutbreak,
+      recorded: true,
       spreadDetection: {
         nearbyCasesCount: nearbyCount,
         alertGenerated: alertCreated,
@@ -177,7 +165,7 @@ exports.getOutbreaks = async (req, res) => {
 
     if (
       !Number.isFinite(radiusKm) ||
-      radiusKm <= 0
+      radiusKm <= 0 || radiusKm>25 || [crop,disease].some(x=>x!==undefined && typeof x!=="string")
     ) {
       return res.status(400).json({
         message:
@@ -185,7 +173,7 @@ exports.getOutbreaks = async (req, res) => {
       });
     }
 
-    const query = {
+    const query = { timestamp:{$gte:new Date(Date.now()-7*86400000)},
       location: {
         $near: {
           $geometry: {
@@ -220,7 +208,8 @@ exports.getOutbreaks = async (req, res) => {
     }
 
     const outbreaks =
-      await Outbreak.find(query).limit(100);
+      await Outbreak.find(query).limit(100).lean();
+    for(const row of outbreaks) row.location.coordinates=row.location.coordinates.map(n=>+n.toFixed(2));
 
     return res.status(200).json({
       filters: {

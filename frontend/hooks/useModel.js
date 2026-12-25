@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import * as tf from '@tensorflow/tfjs';
 
 export function useModel() {
@@ -8,15 +8,24 @@ export function useModel() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
+  const active=useRef(null);
+  const version=useRef(0);
+  useEffect(()=>()=>{version.current++;active.current?.model.dispose();active.current=null;},[]);
   const loadModel = useCallback(async (cropName) => {
+    const id=++version.current;
+    if(active.current?.crop===cropName) {setLoading(false);return active.current.model;}
     setLoading(true);
     setError(null);
     try {
       const loadedModel = await tf.loadGraphModel(`/models/${cropName}/model.json`);
+      if(id!==version.current){loadedModel.dispose();return null;}
+      active.current?.model.dispose();
+      active.current={crop:cropName,model:loadedModel};
       setModel(loadedModel);
       setLoading(false);
       return loadedModel;
     } catch (err) {
+      if(id!==version.current) return null;
       setError('Model load failed');
       setLoading(false);
       return null;
@@ -26,12 +35,6 @@ export function useModel() {
   const predict = useCallback(async (canvas, cropName, classes) => {
     if (!model) return null;
     try {
-      const tensor = tf.browser.fromPixels(canvas)
-        .resizeBilinear([224, 224])
-        .toFloat()
-        .div(255.0)
-        .expandDims(0);
-
       // Lnient HSV Leaf Detection
       const imageData = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
       const pixels = imageData.data;
@@ -85,14 +88,15 @@ export function useModel() {
 
       
       if (greenRatio < 0.05 && yellowBrownRatio < 0.08) {
-        tensor.dispose();
+
         return { disease: 'unknown', confidence: 0, gap: 0, isUncertain: true };
       }
       
-      const predictions = await model.predict(tensor);
-      const probabilities = await predictions.data();
-      tensor.dispose();
-      predictions.dispose();
+      const predictions=tf.tidy(()=>model.predict(tf.browser.fromPixels(canvas)
+        .resizeBilinear([224,224]).toFloat().div(255).expandDims(0)));
+      let probabilities;
+      try { probabilities=await predictions.data(); }
+      finally { tf.dispose(predictions); }
 
       const maxIndex = probabilities.indexOf(Math.max(...probabilities));
       const confidence = parseFloat((probabilities[maxIndex] * 100).toFixed(1));
@@ -117,6 +121,7 @@ export function useModel() {
   }, [model]);
 
   const clearModel = useCallback(() => {
+    version.current++;active.current=null;
     if (model) {
       model.dispose();
       setModel(null);

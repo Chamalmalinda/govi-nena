@@ -1,12 +1,13 @@
 "use client";
 
+import { apiFetch } from "@/lib/api";
 import { Suspense, useEffect,useRef,useState,} from "react";
 import { AlertTriangle, ArrowLeft, Camera, CheckCircle2, ChevronRight, CircleHelp, ImagePlus, LoaderCircle, MapPinned, RefreshCw, Speaker, X,} from "lucide-react";
 import {GiChiliPepper,GiTomato,GiWheat} from "react-icons/gi";
 import {useRouter, useSearchParams,} from "next/navigation";
 import { useModel } from "@/hooks/useModel";
 import { getTreatmentOffline } from "@/lib/offlineStorage";
-import { getCachedGPSCoords, getDistrictCoords, getUserStorageKey,} from "@/lib/location";
+import { resolveScanLocation, getUserStorageKey,} from "@/lib/location";
 
 const scanText = {
   si: {
@@ -298,7 +299,7 @@ function ScanContent() {
   const searchParams = useSearchParams();
   const cropFromUrl = searchParams.get("crop");
   const { model, loading: modelLoading, error: modelError, loadModel, predict,} = useModel();
-  const initialCrop = cropFromUrl && CROPS[cropFromUrl]  ? cropFromUrl  : "tomato";
+  const initialCrop = cropFromUrl && Object.hasOwn(CROPS,cropFromUrl)  ? cropFromUrl  : "tomato";
   const [language, setLanguage] = useState("si");
   const [step, setStep] = useState("camera");
   const [selectedCrop] =  useState(initialCrop);
@@ -314,7 +315,7 @@ function ScanContent() {
   const coordsRef = useRef(null);
   const text = scanText[language];
 
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+  const apiUrl = "";
   const selectedCropData =CROPS[selectedCrop];
   const CropIcon = selectedCropData?.Icon || Wheat;
 
@@ -358,19 +359,13 @@ function ScanContent() {
     }
   };
 
+  const sourceRef=useRef("district");
   const getCoordinates = async () => {
-  
-    const cached = getCachedGPSCoords();
-    if (cached) return cached;
-
-    try {
-      const storedUser = JSON.parse(
-        localStorage.getItem('govi_nena_user') || '{}'
-      );
-      return getDistrictCoords(storedUser.district || 'Kandy');
-    } catch {
-      return getDistrictCoords('Kandy');
-    }
+    const location=await resolveScanLocation();
+    sourceRef.current=location.source;
+    try {localStorage.setItem(getUserStorageKey("govi_nena_last_location"),JSON.stringify(location));}
+    catch {setNavigationError(text.locationError);}
+    return location.coords;
   };
 
   const logOutbreakScan = async (
@@ -390,12 +385,7 @@ function ScanContent() {
     }
 
     try {
-      const token =
-        localStorage.getItem(
-          "govi_nena_token"
-        );
-
-      const response = await fetch(
+      const response = await apiFetch(
         `${apiUrl}/api/outbreaks`,
         {
           method: "POST",
@@ -404,16 +394,11 @@ function ScanContent() {
             "Content-Type":
               "application/json",
 
-            ...(token
-              ? {
-                  Authorization:
-                    `Bearer ${token}`,
-                }
-              : {}),
           },
 
           body: JSON.stringify({
             disease: diseaseName,
+            source:"gps",isUncertain:false,
             crop: selectedCrop,
             confidence,
             coordinates,
@@ -440,7 +425,9 @@ function ScanContent() {
     }
   };
 
+  const cameraId=useRef(0);
   const startCamera = async () => {
+    const ticket=++cameraId.current;
     setCameraError("");
 
     try {
@@ -461,6 +448,7 @@ function ScanContent() {
           },
         });
 
+      if(ticket!==cameraId.current || !videoRef.current){stream.getTracks().forEach(t=>t.stop());return;}
       streamRef.current = stream;
 
       if (videoRef.current) {
@@ -474,7 +462,8 @@ function ScanContent() {
             video: true,
           });
 
-        streamRef.current = stream;
+        if(ticket!==cameraId.current || !videoRef.current){stream.getTracks().forEach(t=>t.stop());return;}
+      streamRef.current = stream;
 
         if (videoRef.current) {
           videoRef.current.srcObject =
@@ -494,6 +483,7 @@ function ScanContent() {
   };
 
   const stopCamera = () => {
+    cameraId.current++;
     if (!streamRef.current) {
       return;
     }
@@ -515,6 +505,8 @@ function ScanContent() {
   const completePrediction = async ( prediction, coordinates, imageData
   ) => {
     if (!prediction) {
+      setCameraError(text.cameraError);
+      startCamera();
       setPredicting(false);
       return;
     }
@@ -544,7 +536,7 @@ function ScanContent() {
       );
     }
 
-    logOutbreakScan(
+    if (!isUncertain && sourceRef.current==="gps" && diseaseName!=="Nutrition Deficiency") logOutbreakScan(
       diseaseName,
       confidence,
       coordinates
@@ -645,6 +637,7 @@ function ScanContent() {
     const file =
       event.target.files?.[0];
 
+    if (file && file.size>15*1024*1024){setCameraError(language==="si"?"15 MB ට අඩු ඡායාරූපයක් තෝරන්න":"Select an image under 15 MB");return;}
     if (!file || !model) {
       return;
     }
@@ -938,13 +931,7 @@ function ScanContent() {
     setNavigationError("");
     coordsRef.current = null;
 
-    loadModel(selectedCrop).then(
-      (loaded) => {
-        if (loaded) {
-          startCamera();
-        }
-      }
-    );
+    loadModel(selectedCrop);
   };
 
   const handleClose = () => {
@@ -1043,17 +1030,6 @@ function ScanContent() {
           )
         ),
 
-        ...(coordinates
-          ? {
-              lat: String(
-                coordinates[1]
-              ),
-
-              lng: String(
-                coordinates[0]
-              ),
-            }
-          : {}),
       });
 
     router.push(
@@ -1131,8 +1107,7 @@ function ScanContent() {
       new URLSearchParams({
         disease: result.disease,
         crop: selectedCrop,
-        lat: String(latitude),
-        lng: String(longitude),
+
         radius: "5",
       });
 
@@ -1180,7 +1155,7 @@ function ScanContent() {
   useEffect(() => {
     if (
       !cropFromUrl ||
-      !CROPS[cropFromUrl]
+      !Object.hasOwn(CROPS,cropFromUrl)
     ) {
       router.push("/home");
       return;
@@ -1196,7 +1171,7 @@ function ScanContent() {
           );
 
         if (
-          activeResultFlag !==
+          localStorage.getItem(getUserStorageKey("govi_nena_last_scan_crop"))!==cropFromUrl || activeResultFlag !==
           "true"
         ) {
           return false;
@@ -1302,16 +1277,7 @@ function ScanContent() {
           return;
         }
 
-        loadModel(cropFromUrl).then(
-          (loaded) => {
-            if (
-              loaded &&
-              componentActive
-            ) {
-              startCamera();
-            }
-          }
-        );
+        loadModel(cropFromUrl);
       }
     );
 
@@ -1324,6 +1290,12 @@ function ScanContent() {
     router,
     loadModel,
   ]);
+
+  useEffect(()=>{
+    if(step!=="camera" || modelLoading || !model || modelError) return;
+    startCamera();
+    return stopCamera;
+  },[step,modelLoading,model,modelError]);
 
   if (step === "camera") {
     return (

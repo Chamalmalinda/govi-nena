@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFetch } from "@/lib/api";
 import { useEffect,useState,} from "react";
 import {AlertTriangle,ArrowLeft,BellRing,CalendarDays,Leaf,LoaderCircle,MapPin,Navigation,ShieldCheck} from "lucide-react";
 import {GiChiliPepper,GiTomato,GiWheat,} from "react-icons/gi";
@@ -162,7 +163,7 @@ export default function AlertsPage() {
   const [locationName,setLocationName, ] = useState("");
   const [locationLoading,setLocationLoading,] = useState(false);
   const text = alertsText[language];
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL ||"http://localhost:5000";
+  const apiUrl = "";
 
 
   useEffect(() => {
@@ -192,7 +193,7 @@ export default function AlertsPage() {
   useEffect(() => {
     const token =
       localStorage.getItem(
-        "govi_nena_token"
+        "govi_nena_session"
       );
 
     const storedUser =
@@ -227,7 +228,7 @@ export default function AlertsPage() {
       setLocationName("");
 
       try {
-        const response = await fetch(
+        const response = await apiFetch(
           `${apiUrl}/api/weather?lat=${encodeURIComponent(
             latitude
           )}&lng=${encodeURIComponent(
@@ -276,7 +277,7 @@ export default function AlertsPage() {
       setError(false);
 
       try {
-        const response = await fetch(
+        const response = await apiFetch(
           `${apiUrl}/api/alerts?lat=${encodeURIComponent(
             latitude
           )}&lng=${encodeURIComponent(
@@ -288,8 +289,7 @@ export default function AlertsPage() {
             headers: {
               Accept: "application/json",
 
-              Authorization:
-                `Bearer ${token}`,
+              
             },
           }
         );
@@ -341,7 +341,8 @@ export default function AlertsPage() {
 
    
     const useDistrictLocation = () => {
-      const district = userObject?.district || 'Kandy';
+      const district = userObject?.district;
+      if(!getDistrictCoords(district)){setLocationLoading(false);setLoading(false);setError(true);return;}
       const [longitude, latitude] = getDistrictCoords(district);
 
       setUserCoords({ lat: latitude, lng: longitude });

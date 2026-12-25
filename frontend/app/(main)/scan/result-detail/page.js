@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFetch } from "@/lib/api";
 import {Suspense,useEffect,useState,} from "react";
 import {AlertTriangle,ArrowLeft,CalendarDays,CheckCircle2,CloudSun,Droplets,Leaf,LoaderCircle,MapPin,ShieldCheck,Sprout, Thermometer,Wind,} from "lucide-react";
 import {useRouter,useSearchParams,} from "next/navigation";
@@ -240,20 +241,21 @@ function ResultDetailContent() {
   const confidence =searchParams.get("confidence") ||"0";
   const crop =searchParams.get("crop") || "";
   const isUncertain =searchParams.get("isUncertain") === "true";
-  const latitude =searchParams.get("lat");
-  const longitude =searchParams.get("lng");
+  const [location,setLocation]=useState(null);
+  const [attempt,retry]=useState(0);
+  const [longitude,latitude]=location?.coords || [];
   const [language, setLanguage] =useState("si");
   const [image, setImage] =useState("");
   const [treatment, setTreatment] = useState(null);
   const [weather, setWeather] =useState(null);
   const [weatherLoading,setWeatherLoading,] = useState(true);
   const text =detailText[language];
-  const apiUrl =process.env.NEXT_PUBLIC_API_URL ||
-    "http://localhost:5000";
+  const apiUrl = "";
 
 
   useEffect(() => {
     try {
+      setLocation(JSON.parse(localStorage.getItem(getUserStorageKey("govi_nena_last_location")) || "null"));
       const savedLanguage =
         localStorage.getItem(
           "govi_nena_language"
@@ -315,16 +317,12 @@ function ResultDetailContent() {
 
     const fetchWeather =
       async () => {
-        const queryLatitude =
-          latitude || "6.9271";
-
-        const queryLongitude =
-          longitude || "79.8612";
-
+        if(!Number.isFinite(latitude)||!Number.isFinite(longitude)){setWeatherLoading(false);return;}
+        const queryLatitude=latitude.toFixed(2), queryLongitude=longitude.toFixed(2);
         setWeatherLoading(true);
 
         try {
-          const response = await fetch(
+          const response = await apiFetch(
             `${apiUrl}/api/weather?lat=${encodeURIComponent(
               queryLatitude
             )}&lng=${encodeURIComponent(
@@ -357,22 +355,6 @@ function ResultDetailContent() {
 
           setWeather(data);
 
-          console.log(
-            "Weather timestamp match:",
-            {
-              currentWeatherTime:
-                data.currentWeatherTime,
-
-              humidityTime:
-                data.humidityTime,
-
-              humidityHourlyIndex:
-                data.humidityHourlyIndex,
-
-              humidity:
-                data.humidity,
-            }
-          );
         } catch (error) {
           if (
             error.name ===
@@ -402,9 +384,7 @@ function ResultDetailContent() {
       controller.abort();
     };
   }, [
-    latitude,
-    longitude,
-    apiUrl,
+    latitude, longitude, attempt, apiUrl,
   ]);
 
   const toggleLanguage = () => {
@@ -513,7 +493,7 @@ function ResultDetailContent() {
       ),
 
       status:
-        text.favorable,
+        "",
 
       statusClassName:
         "text-[#4CAF50]",
@@ -563,7 +543,7 @@ function ResultDetailContent() {
       ),
 
       status:
-        text.normal,statusClassName:
+        "",statusClassName:
         "text-blue-700",
 
       iconClassName:
@@ -582,11 +562,11 @@ function ResultDetailContent() {
         text.location,
 
       value: weatherValue(
-        weather?.locationName
+        location?.source==="district"?location.district:weather?.locationName
       ),
 
       status:
-        text.gpsActive,
+        location?.source==="gps"?"GPS":location?.source==="district"?(language==="si"?"දිස්ත්‍රික් ඇස්තමේන්තුව":"District estimate"):"",
 
       statusClassName:
         "text-[#2E7D32]",
@@ -598,29 +578,6 @@ function ResultDetailContent() {
         "bg-[#E8F5E9]",
     },
 
-    {
-      id: "season",
-
-      Icon: CalendarDays,
-
-      label:
-        text.season,
-
-      value:
-        text.yala,
-
-      status:
-        text.yalaPeriod,
-
-      statusClassName:
-        "text-[#795548]",
-
-      iconClassName:
-        "text-[#795548]",
-
-      iconBackground:
-        "bg-[#F5F0ED]",
-    },
   ];
 
   const warningSigns = [
@@ -869,6 +826,7 @@ function ResultDetailContent() {
           </p>
         </article>
 
+        {!weatherLoading && !weather?.temperature && <button className="p-3 text-green-800" onClick={()=>retry(a=>a+1)}>{language==="si"?"කාලගුණය නැවත ලබාගන්න":"Retry weather"}</button>}
         {/* Environmental factors */}
         <article className="rounded-[20px] border border-[#E0E0E0] bg-white px-6 py-5 shadow-[0_4px_16px_rgba(0,0,0,0.08)]">
           <div className="mb-4 flex items-center gap-2 text-[#1B5E20]">
@@ -935,6 +893,7 @@ function ResultDetailContent() {
           </div>
         </article>
 
+        {!isUncertain && !/^(not_|unknown$|normal$)|healthy|nutrition deficiency/i.test(diseaseName) && <>
         {/* Warning signs */}
         <article className="rounded-[20px] border border-[#E0E0E0] bg-white p-5 shadow-[0_4px_16px_rgba(0,0,0,0.08)]">
           <div className="rounded-2xl border-2 border-[#FBC02D] bg-[#FFFDE7] p-4">
@@ -1066,6 +1025,7 @@ function ResultDetailContent() {
           </div>
         </article>
 
+        </>}
         {/* Back */}
         <button
           type="button"

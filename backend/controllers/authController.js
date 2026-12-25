@@ -36,15 +36,15 @@ exports.register = async (req, res) => {
     // Sign JWT
     const payload = {
       id: user.id,
-      phone: user.phone
+      
     };
 
     jwt.sign(
       payload,
       process.env.JWT_SECRET,
-      { expiresIn: '30d' },
+      { expiresIn: '7d' },
       (err, token) => {
-        if (err) throw err;
+        if (err) return res.status(500).json({message:"Session unavailable"});
         res.status(201).json({
           token,
           user: {
@@ -58,7 +58,7 @@ exports.register = async (req, res) => {
       }
     );
   } catch (err) {
-    console.error('Register Error:', err.message);
+    console.error('Register Error:', err.name);
     res.status(500).json({ message: 'Server error during registration' });
   }
 };
@@ -83,15 +83,15 @@ exports.login = async (req, res) => {
     // Sign JWT
     const payload = {
       id: user.id,
-      phone: user.phone
+      
     };
 
     jwt.sign(
       payload,
       process.env.JWT_SECRET,
-      { expiresIn: '30d' },
+      { expiresIn: '7d' },
       (err, token) => {
-        if (err) throw err;
+        if (err) return res.status(500).json({message:"Session unavailable"});
         res.json({
           token,
           user: {
@@ -105,7 +105,7 @@ exports.login = async (req, res) => {
       }
     );
   } catch (err) {
-    console.error('Login Error:', err.message);
+    console.error('Login Error:', err.name);
     res.status(500).json({ message: 'Server error during login' });
   }
 };
@@ -119,7 +119,7 @@ exports.getMe = async (req, res) => {
     }
     res.json(user);
   } catch (err) {
-    console.error('Get Profile Error:', err.message);
+    console.error('Get Profile Error:', err.name);
     res.status(500).json({ message: 'Server error fetching user profile' });
   }
 };

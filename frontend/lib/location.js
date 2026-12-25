@@ -3,7 +3,7 @@
 export const GPS_COORDS_KEY = 'govi_nena_gps_coords';
 export const GPS_PERMISSION_KEY = 'govi_nena_location_permission';
 
-const GPS_CACHE_MAX_AGE_MS = 10 * 60 * 1000; 
+const GPS_CACHE_MAX_AGE_MS = 2 * 60 * 1000; 
 
 
 export const DISTRICT_CENTROIDS = {
@@ -44,7 +44,7 @@ export function getCachedGPSCoords() {
 
     if (
       !Array.isArray(coords) ||
-      coords.length !== 2 ||
+      coords.length !== 2 || !coords.every(Number.isFinite) || !Number.isFinite(timestamp) ||
       Date.now() - timestamp > GPS_CACHE_MAX_AGE_MS
     ) {
       return null;
@@ -132,7 +132,7 @@ const SINHALA_DISTRICT_MAP = {
 
 
 export function getDistrictCoords(district) {
-  if (!district) return DISTRICT_CENTROIDS['Kandy'];
+  if (!district) return null;
   
   const trimmed = district.trim();
   
@@ -144,7 +144,7 @@ export function getDistrictCoords(district) {
     (key) => key.toLowerCase() === englishName.toLowerCase()
   );
   
-  return normalizedKey ? DISTRICT_CENTROIDS[normalizedKey] : DISTRICT_CENTROIDS['Kandy'];
+  return normalizedKey ? DISTRICT_CENTROIDS[normalizedKey] : null;
 }
 
 export function getBestCoords(userDistrict) {
@@ -185,4 +185,27 @@ export function getUserStorageKey(baseKey) {
 
   }
   return baseKey;
+}
+
+export async function resolveScanLocation() {
+  const district=JSON.parse(localStorage.getItem("govi_nena_user") || "{}")?.district;
+  const fallback={coords:getDistrictCoords(district),source:"district",district};
+  const permission=getGPSPermissionStatus();
+  if(!window.isSecureContext || !navigator.geolocation || permission==="skipped") return fallback;
+  try {
+    const status=await navigator.permissions?.query({name:"geolocation"});
+    if(status?.state==="denied") {clearGPSState();setGPSPermissionStatus("denied");return fallback;}
+    if(permission==="denied" && status?.state!=="granted") return fallback;
+  } catch { if(permission==="denied") return fallback; }
+  const cached=getCachedGPSCoords();
+  if(cached) return {coords:cached,source:"gps",district};
+  return new Promise(resolve=>navigator.geolocation.getCurrentPosition(({coords})=>{
+    const point=[coords.longitude,coords.latitude];
+    saveGPSCoords(point);
+    setGPSPermissionStatus("granted");
+    resolve({coords:point,source:"gps",district});
+  },err=>{
+    if(err.code===1) setGPSPermissionStatus("denied");
+    resolve(fallback);
+  },{timeout:5500,maximumAge:60000,enableHighAccuracy:false}));
 }

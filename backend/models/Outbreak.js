@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 const OutbreakSchema = new mongoose.Schema({
+  reporter: { type: mongoose.Schema.Types.ObjectId, ref: "User", select:false },
   disease: {
     type: String,
     required: true,

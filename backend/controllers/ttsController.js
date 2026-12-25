@@ -22,7 +22,7 @@ exports.streamTTS = async (req, res) => {
   const { text, lang } = req.query;
   const targetLang = lang || 'si';
 
-  if (!text) {
+  if (typeof text !== 'string' || !text.trim() || text.length>1800 || !['si','en'].includes(targetLang)) {
     return res.status(400).send('Missing text parameter');
   }
 
@@ -30,6 +30,7 @@ exports.streamTTS = async (req, res) => {
     const chunks = splitText(text, 180);
     const buffers = [];
 
+    if(chunks.length>12) return res.sendStatus(413);
     for (const chunk of chunks) {
       const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(chunk)}&tl=${targetLang}&client=tw-ob`;
 
@@ -37,13 +38,13 @@ exports.streamTTS = async (req, res) => {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.0.0 Safari/537.36'
         },
-        responseType: 'arraybuffer'
+        timeout:4000,maxContentLength:1000000,responseType: 'arraybuffer'
       });
 
       if (response.status === 200) {
         buffers.push(Buffer.from(response.data));
       } else {
-        console.error(`Failed to fetch TTS segment for: "${chunk}"`);
+        return res.sendStatus(502);
       }
     }
 
